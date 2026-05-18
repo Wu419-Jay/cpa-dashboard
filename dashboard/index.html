@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CPA 项目数据仪表盘</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.10/dayjs.min.js"></script>
+<style>
+:root {
+  --bg: #0f172a;
+  --surface: rgba(255,255,255,0.05);
+  --border: rgba(255,255,255,0.1);
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --green: #10b981;
+  --red: #ef4444;
+  --purple: #a78bfa;
+  --yellow: #fbbf24;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; min-height:100vh; }
+
+/* ── Header ── */
+.header { background:linear-gradient(135deg,#1e3a5f,#1a1a3e); padding:20px 24px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); flex-wrap:wrap; gap:12px; }
+.header h1 { font-size:1.4rem; font-weight:700; background:linear-gradient(90deg,var(--accent),var(--purple)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+.header-right { display:flex; align-items:center; gap:12px; }
+.last-update { color:var(--muted); font-size:0.8rem; }
+.btn-refresh { background:var(--accent); color:#0f172a; border:none; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:0.85rem; font-weight:600; display:flex; align-items:center; gap:6px; transition:opacity .2s; }
+.btn-refresh:hover { opacity:.85; }
+.btn-refresh.loading { opacity:.6; pointer-events:none; }
+.spin { animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* ── Control Panel ── */
+.controls { background:rgba(255,255,255,0.03); border-bottom:1px solid var(--border); padding:16px 24px; display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; }
+.ctrl-group { display:flex; flex-direction:column; gap:6px; }
+.ctrl-group label { color:var(--muted); font-size:0.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+.ctrl-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+select, input[type=date] { background:#1e293b; border:1px solid var(--border); color:var(--text); padding:8px 12px; border-radius:8px; font-size:0.85rem; cursor:pointer; outline:none; }
+select:focus, input[type=date]:focus { border-color:var(--accent); }
+input[type=date]::-webkit-calendar-picker-indicator { filter:invert(1); }
+
+/* Metrics button group */
+.metrics-group { display:flex; flex-direction:column; gap:6px; min-width:200px; }
+.metrics-group > label { color:var(--muted); font-size:0.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+.metrics-group-inner { display:flex; flex-wrap:wrap; gap:4px; }
+.metric-btn { background:#1e293b; border:1px solid var(--border); color:var(--muted); padding:5px 10px; border-radius:6px; font-size:0.78rem; cursor:pointer; transition:all .2s; white-space:nowrap; }
+.metric-btn:hover { border-color:var(--accent); color:var(--text); }
+.metric-btn.active { background:rgba(56,189,248,0.12); border-color:var(--accent); color:var(--accent); }
+
+.chart-types { display:flex; gap:6px; }
+.type-btn { background:#1e293b; border:1px solid var(--border); color:var(--muted); padding:7px 14px; border-radius:8px; font-size:0.8rem; cursor:pointer; transition:all .2s; }
+.type-btn.active { background:rgba(167,139,250,0.15); border-color:var(--purple); color:var(--purple); }
+
+.btn-apply { background:linear-gradient(135deg,var(--accent),var(--purple)); color:#0f172a; border:none; padding:9px 20px; border-radius:8px; cursor:pointer; font-size:0.85rem; font-weight:700; white-space:nowrap; transition:opacity .2s; }
+.btn-apply:hover { opacity:.9; }
+
+/* ── KPI Cards ── */
+.kpi-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; padding:20px 24px; }
+.kpi-card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; transition:transform .2s; }
+.kpi-card:hover { transform:translateY(-2px); }
+.kpi-label { color:var(--muted); font-size:0.78rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
+.kpi-value { font-size:1.7rem; font-weight:700; }
+.kpi-value.green { color:var(--green); }
+.kpi-value.red { color:var(--red); }
+.kpi-value.blue { color:var(--accent); }
+.kpi-value.purple { color:var(--purple); }
+.kpi-value.orange { color:var(--yellow); }
+.kpi-sub { color:var(--muted); font-size:0.8rem; margin-top:4px; }
+
+/* ── Charts ── */
+.charts-area { padding:0 24px 24px; display:grid; grid-template-columns:repeat(auto-fit,minmax(460px,1fr)); gap:20px; }
+@media(max-width:960px) { .charts-area { grid-template-columns:1fr; } }
+.chart-card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; }
+.chart-card.full { grid-column:1/-1; }
+.chart-title { font-size:0.95rem; font-weight:600; color:var(--text); margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+.chart-wrap { position:relative; height:280px; }
+.chart-wrap.tall { height:340px; }
+
+/* ── Table ── */
+.table-section { padding:0 24px 24px; }
+.data-table { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.table-head { padding:16px 20px; border-bottom:1px solid var(--border); font-size:0.95rem; font-weight:600; display:flex; align-items:center; justify-content:space-between; }
+.tbl { width:100%; border-collapse:collapse; overflow-x:auto; display:block; }
+.tbl thead th { color:var(--muted); font-size:0.75rem; font-weight:600; text-transform:uppercase; padding:10px 16px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
+.tbl tbody td { padding:10px 16px; border-bottom:1px solid rgba(255,255,255,0.04); font-size:0.85rem; white-space:nowrap; }
+.tbl tbody tr:hover td { background:rgba(255,255,255,0.03); }
+.tbl tbody tr:last-child td { border-bottom:none; }
+.pos { color:var(--green); }
+.neg { color:var(--red); }
+
+/* ── Status ── */
+.status-bar { padding:8px 24px; background:rgba(16,185,129,0.08); border-top:1px solid rgba(16,185,129,0.2); display:flex; align-items:center; gap:8px; font-size:0.8rem; color:var(--green); }
+.status-bar.error { background:rgba(239,68,68,0.08); border-color:rgba(239,68,68,0.2); color:var(--red); }
+.status-bar.loading { background:rgba(56,189,248,0.08); border-color:rgba(56,189,248,0.2); color:var(--accent); }
+.dot { width:8px; height:8px; border-radius:50%; background:currentColor; flex-shrink:0; }
+
+/* ── Tabs ── */
+.granularity { display:flex; gap:4px; background:#1e293b; padding:3px; border-radius:8px; }
+.gran-btn { padding:5px 12px; border-radius:6px; border:none; background:transparent; color:var(--muted); font-size:0.8rem; cursor:pointer; transition:all .2s; }
+.gran-btn.active { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+
+/* ── Responsive ── */
+@media(max-width:600px) {
+  .header { flex-direction:column; align-items:flex-start; }
+  .kpi-row { grid-template-columns:repeat(2,1fr); }
+  .charts-area { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <h1>📊 CPA 项目数据仪表盘</h1>
+  <div class="header-right">
+    <span class="last-update" id="lastUpdate">加载中...</span>
+    <button class="btn-refresh" id="btnRefresh" onclick="refreshData()">
+      <span id="refreshIcon">↻</span> 刷新数据
+    </button>
+  </div>
+</div>
+
+<!-- Status Bar -->
+<div class="status-bar loading" id="statusBar">
+  <span class="dot"></span>
+  <span id="statusText">正在加载数据...</span>
+</div>
+
+<!-- Control Panel -->
+<div class="controls">
+  <!-- Time Granularity -->
+  <div class="ctrl-group">
+    <label>时间粒度</label>
+    <div class="granularity">
+      <button class="gran-btn" data-gran="daily" onclick="setGranularity('daily')">日</button>
+      <button class="gran-btn active" data-gran="weekly" onclick="setGranularity('weekly')">周</button>
+      <button class="gran-btn" data-gran="monthly" onclick="setGranularity('monthly')">月</button>
+    </div>
+  </div>
+
+  <!-- Date Range -->
+  <div class="ctrl-group">
+    <label>时间范围</label>
+    <div class="ctrl-row">
+      <input type="date" id="dateStart" />
+      <span style="color:var(--muted)">—</span>
+      <input type="date" id="dateEnd" />
+    </div>
+  </div>
+
+  <!-- Quick Range Buttons -->
+  <div class="ctrl-group">
+    <label>快速选择</label>
+    <div class="ctrl-row">
+      <button class="type-btn" onclick="setQuickRange(7)">近7天</button>
+      <button class="type-btn" onclick="setQuickRange(30)">近30天</button>
+      <button class="type-btn" onclick="setQuickRange(90)">近3月</button>
+      <button class="type-btn active" onclick="setQuickRange(0)">全部</button>
+    </div>
+  </div>
+
+  <!-- Metrics Button Group -->
+  <div class="metrics-group">
+    <label>显示指标（可多选）</label>
+    <div class="metrics-group-inner" id="metricsRow"></div>
+  </div>
+
+  <!-- Operator Filter -->
+  <div class="ctrl-group" id="operatorFilterGroup" style="display:none">
+    <label>运营筛选</label>
+    <select id="operatorSelect" onchange="setOperator(this.value)">
+      <option value="">全部运营</option>
+    </select>
+  </div>
+
+  <!-- Chart Type -->
+  <div class="ctrl-group">
+    <label>图表类型</label>
+    <div class="granularity">
+      <button class="gran-btn active" data-type="line" onclick="setChartType('line')">折线图</button>
+      <button class="gran-btn" data-type="bar" onclick="setChartType('bar')">柱状图</button>
+      <button class="gran-btn" data-type="pie" onclick="setChartType('pie')">饼图</button>
+    </div>
+  </div>
+
+  <button class="btn-apply" onclick="applyFilters()">应用筛选</button>
+</div>
+
+<!-- KPI Cards -->
+<div class="kpi-row" id="kpiRow"></div>
+
+<!-- Charts Area -->
+<div class="charts-area">
+  <!-- Main Trend Chart -->
+  <div class="chart-card full">
+    <div class="chart-title">📈 趋势走势图</div>
+    <div class="chart-wrap tall"><canvas id="trendChart"></canvas></div>
+  </div>
+
+  <!-- Monthly Bar -->
+  <div class="chart-card">
+    <div class="chart-title">📊 月度对比</div>
+    <div class="chart-wrap"><canvas id="monthlyBar"></canvas></div>
+  </div>
+
+  <!-- Profit Rate Trend -->
+  <div class="chart-card">
+    <div class="chart-title">% 利润率趋势</div>
+    <div class="chart-wrap"><canvas id="profitRateChart"></canvas></div>
+  </div>
+
+  <!-- Operator Chart -->
+  <div class="chart-card" id="operatorCard" style="display:none">
+    <div class="chart-title">👥 运营员业绩（本月）</div>
+    <div class="chart-wrap"><canvas id="operatorChart"></canvas></div>
+  </div>
+
+  <!-- Pie Chart -->
+  <div class="chart-card" id="pieCard">
+    <div class="chart-title">🥧 月度占比</div>
+    <div class="chart-wrap"><canvas id="pieChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Data Table -->
+<div class="table-section">
+  <div class="data-table">
+    <div class="table-head">
+      <span>📋 明细数据</span>
+      <span style="color:var(--muted);font-size:0.8rem" id="tableCount"></span>
+    </div>
+    <table class="tbl">
+      <thead id="tblHead"></thead>
+      <tbody id="tblBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div style="height:40px"></div>
+
+<script>
+// ══════════════════════════════════════
+// Metric Configuration
+// ══════════════════════════════════════
+const METRIC_CONFIG = {
+  estimated_settlement:     { label: '预估结算金额', color: '#38bdf8', format: 'money',  axis: 'y',  icon: '💰' },
+  estimated_profit:         { label: '预估利润',     color: '#10b981', format: 'money',  axis: 'y',  icon: '📈' },
+  budget_price:             { label: '预算接入价格', color: '#fbbf24', format: 'money',  axis: 'y',  icon: '💵' },
+  channel_conversions:      { label: '下游渠道转化量',color:'#a78bfa', format: 'number', axis: 'y',  icon: '🔢' },
+  channel_settlement_price: { label: '渠道结算价格', color: '#f472b6', format: 'money',  axis: 'y',  icon: '🏷️' },
+  channel_consumption:      { label: '渠道消耗金额', color: '#fb923c', format: 'money',  axis: 'y',  icon: '💸' },
+  media_consumption:        { label: '媒体账户消耗', color: '#22d3ee', format: 'money',  axis: 'y',  icon: '📺' },
+  actual_consumption:       { label: '实际消耗',     color: '#e879f9', format: 'money',  axis: 'y',  icon: '💳' },
+  estimated_conversions:    { label: '预估转化量',   color: '#34d399', format: 'number', axis: 'y',  icon: '📊' },
+  estimated_conversion_cost:{ label: '预估转化成本', color: '#f87171', format: 'money',  axis: 'y',  icon: '📉' },
+  deduction_ratio:          { label: '核减比例',     color: '#94a3b8', format: 'percent',axis: 'y2', icon: '⚖️' },
+  profit_rate:              { label: '利润率',       color: '#a78bfa', format: 'percent',axis: 'y2', icon: '%' }
+};
+
+const ALL_METRIC_KEYS = Object.keys(METRIC_CONFIG);
+
+// ══════════════════════════════════════
+// State
+// ══════════════════════════════════════
+let rawData = null;
+let charts = {};
+let state = {
+  granularity: 'weekly',
+  dateStart: null,
+  dateEnd: null,
+  operator: '',       // 运营筛选
+  metrics: ['estimated_settlement', 'estimated_profit'],
+  chartType: 'line'
+};
+
+// ══════════════════════════════════════
+// Init Metric Chips
+// ══════════════════════════════════════
+function initMetricChips() {
+  const row = document.getElementById('metricsRow');
+  row.innerHTML = ALL_METRIC_KEYS.map(key => {
+    const cfg = METRIC_CONFIG[key];
+    const active = state.metrics.includes(key) ? 'active' : '';
+    return `<button class="metric-btn ${active}" data-metric="${key}" onclick="toggleMetric(this)">${cfg.icon} ${cfg.label}</button>`;
+  }).join('');
+}
+
+// ══════════════════════════════════════
+// Data Loading & Normalization
+// ══════════════════════════════════════
+async function loadData() {
+  setStatus('loading', '正在加载数据...');
+  setBtnLoading(true);
+
+  let data = null;
+
+  // Try API first
+  try {
+    const res = await fetch('/.netlify/functions/data', { signal: AbortSignal.timeout(8000) });
+    if (res.ok) data = await res.json();
+  } catch(e) { console.log('API unavailable'); }
+
+  // Fallback: local JSON
+  if (!data) {
+    try {
+      const res = await fetch('chart_data.json', { signal: AbortSignal.timeout(5000) });
+      if (res.ok) data = await res.json();
+    } catch(e2) { console.log('Local JSON unavailable'); }
+  }
+
+  // Final fallback: embedded data
+  if (!data) {
+    data = EMBEDDED_DATA;
+    setStatus('ok', '演示数据（内置）· 请部署到Vercel以获取实时数据');
+  } else {
+    setStatus('ok', `数据已加载 · ${data.last_updated || new Date().toLocaleString('zh-CN')}`);
+  }
+
+  // Normalize old format -> new format
+  rawData = normalizeData(data);
+  document.getElementById('lastUpdate').textContent = '更新于 ' + (rawData.last_updated || '--');
+
+  // 填充运营下拉
+  populateOperatorFilter(rawData);
+
+  setBtnLoading(false);
+  applyFilters();
+}
+
+function populateOperatorFilter(data) {
+  const group = document.getElementById('operatorFilterGroup');
+  const select = document.getElementById('operatorSelect');
+  const ops = data.operators || [];
+
+  if (ops.length === 0) {
+    group.style.display = 'none';
+    return;
+  }
+
+  group.style.display = '';
+  // 保留"全部"选项
+  const opts = ['<option value="">全部运营</option>'];
+  for (const op of ops) {
+    const sel = state.operator === op ? 'selected' : '';
+    opts.push(`<option value="${op}" ${sel}>${op}</option>`);
+  }
+  select.innerHTML = opts.join('');
+}
+
+function normalizeData(data) {
+  if (!data) return null;
+
+  // 新格式检测：有 monthly 数组且第一项有 by_operator，即为真实数据
+  if (data.monthly && data.monthly[0] && data.monthly[0].by_operator) {
+    // 确保有 operators 字段（优先从 by_operator 键提取）
+    if (!data.operators || data.operators.length === 0) {
+      data.operators = Object.keys(data.monthly[0].by_operator);
+    }
+    // daily.full_dates 如果不存在则从 dates 推算
+    if (!data.daily.full_dates) {
+      data.daily.full_dates = data.daily.dates.map(d => '2026-' + d);
+    }
+    if (!data.daily.operators) {
+      data.daily.operators = data.daily.dates.map(() => []);
+    }
+    // 确保有 by_operator 字段
+    if (!data.daily.by_operator) {
+      data.daily.by_operator = {};
+    }
+    // weekly/monthly 如果没有 operators 字段，初始化为空
+    if (data.weekly) {
+      for (const w of data.weekly) {
+        if (!w.operators) w.operators = [];
+        if (!w.by_operator) w.by_operator = {};
+      }
+    }
+    if (data.monthly) {
+      for (const m of data.monthly) {
+        if (!m.operators) m.operators = [];
+        if (!m.by_operator) m.by_operator = {};
+      }
+    }
+    return data;
+  }
+
+  // Old format conversion
+  const nd = { ...data };
+
+  // Convert daily
+  if (nd.daily && nd.daily.amounts) {
+    const dm = {};
+    dm.estimated_settlement = nd.daily.amounts;
+    dm.estimated_profit = nd.daily.profits || nd.daily.amounts.map(() => 0);
+    dm.profit_rate = dm.estimated_settlement.map((s, i) => {
+      const p = dm.estimated_profit[i];
+      return s > 0 ? Math.round(p / s * 10000) / 100 : 0;
+    });
+    // Fill other metrics with zeros
+    ALL_METRIC_KEYS.forEach(k => { if (!dm[k]) dm[k] = nd.daily.amounts.map(() => 0); });
+    nd.daily.metrics = dm;
+  }
+
+// 旧格式转换时也加上 operators
+  if (nd.monthly && nd.monthly[0] && nd.monthly[0].amount !== undefined) {
+    if (!nd.operators || nd.operators.length === 0) {
+      nd.operators = ['李傲', '李昶杰', '马一鸣', '王志坤', '韦献凯', '徐建安', '张冀', '张鵬', '赵涵'];
+    }
+    nd.monthly = nd.monthly.map(m => ({
+      month: m.month,
+      label: m.label,
+      days: m.days,
+      operators: [],
+      metrics: {
+        estimated_settlement: m.amount,
+        estimated_profit: m.profit,
+        profit_rate: m.amount > 0 ? Math.round(m.profit / m.amount * 10000) / 100 : 0,
+        ...Object.fromEntries(ALL_METRIC_KEYS.filter(k => k !== 'estimated_settlement' && k !== 'estimated_profit' && k !== 'profit_rate').map(k => [k, 0]))
+      }
+    }));
+  }
+
+  // Convert weekly
+  if (nd.weekly && nd.weekly[0] && nd.weekly[0].amount !== undefined) {
+    nd.weekly = nd.weekly.map(w => ({
+      label: w.label,
+      month: w.month,
+      week: w.week,
+      days: w.days,
+      operators: [],
+      metrics: {
+        estimated_settlement: w.amount,
+        estimated_profit: w.profit,
+        profit_rate: w.amount > 0 ? Math.round(w.profit / w.amount * 10000) / 100 : 0,
+        ...Object.fromEntries(ALL_METRIC_KEYS.filter(k => k !== 'estimated_settlement' && k !== 'estimated_profit' && k !== 'profit_rate').map(k => [k, 0]))
+      }
+    }));
+  }
+
+  // Convert operator_summary
+  if (nd.operator_summary && nd.operator_summary.data && nd.operator_summary.data[0] && nd.operator_summary.data[0].amount !== undefined) {
+    nd.operator_summary.data = nd.operator_summary.data.map(op => ({
+      name: op.name,
+      metrics: {
+        estimated_settlement: op.amount,
+        estimated_profit: op.profit,
+        profit_rate: op.amount > 0 ? Math.round(op.profit / op.amount * 10000) / 100 : 0,
+        ...Object.fromEntries(ALL_METRIC_KEYS.filter(k => k !== 'estimated_settlement' && k !== 'estimated_profit' && k !== 'profit_rate').map(k => [k, 0]))
+      }
+    }));
+  }
+
+  nd.available_metrics = ALL_METRIC_KEYS;
+  return nd;
+}
+
+async function refreshData() {
+  setStatus('loading', '正在刷新数据...');
+  setBtnLoading(true);
+  await loadData();
+}
+
+// ══════════════════════════════════════
+// Filter Logic
+// ══════════════════════════════════════
+function applyFilters() {
+  if (!rawData) return;
+  state.dateStart = document.getElementById('dateStart').value;
+  state.dateEnd   = document.getElementById('dateEnd').value;
+
+  let dataset = getFilteredDataset();
+  updateKPIs(dataset);
+  renderTrendChart(dataset);
+  renderMonthlyBar();
+  renderProfitRateChart(dataset);
+  renderPieChart();
+  renderOperatorChart();
+  renderTable(dataset);
+}
+
+function getFilteredDataset() {
+  const gran = state.granularity;
+  const opFilter = state.operator;
+
+  if (gran === 'monthly') {
+    return rawData.monthly.map(m => {
+      const metrics = (opFilter && m.by_operator && m.by_operator[opFilter])
+        ? m.by_operator[opFilter]
+        : m.metrics;
+      return {
+        label: m.label,
+        month: m.month,
+        date: m.month + '-01',
+        days: m.days,
+        operators: opFilter ? [opFilter] : (m.operators || []),
+        metrics
+      };
+    }).filter(d => {
+      // 月份区间与日期范围有交集则保留
+      if (!state.dateStart && !state.dateEnd) return true;
+      const monthStart = d.month + '-01';
+      const monthEnd = dayjs(monthStart).endOf('month').format('YYYY-MM-DD');
+      if (state.dateStart && monthEnd < state.dateStart) return false;
+      if (state.dateEnd && monthStart > state.dateEnd) return false;
+      return true;
+    }).filter(d => !opFilter || (d.operators && d.operators.includes(opFilter)));
+  }
+
+  if (gran === 'weekly') {
+    return rawData.weekly.map(w => {
+      const date = weekToDate(w.month, w.week, w);
+      const metrics = (opFilter && w.by_operator && w.by_operator[opFilter])
+        ? w.by_operator[opFilter]
+        : w.metrics;
+      // 计算周的起止日期（date 视为该周结束日）
+      let weekStart = date, weekEnd = date;
+      if (w.date && w.days) {
+        weekEnd = w.date;
+        weekStart = dayjs(weekEnd).subtract(w.days - 1, 'day').format('YYYY-MM-DD');
+      }
+      return {
+        label: w.label,
+        date,
+        weekStart,
+        weekEnd,
+        days: w.days,
+        operators: opFilter ? [opFilter] : (w.operators || []),
+        metrics
+      };
+    }).filter(d => {
+      if (!state.dateStart && !state.dateEnd) return true;
+      if (state.dateStart && d.weekEnd < state.dateStart) return false;
+      if (state.dateEnd && d.weekStart > state.dateEnd) return false;
+      return true;
+    }).filter(d => !opFilter || (d.operators && d.operators.includes(opFilter)));
+  }
+
+  // daily
+  const daily = rawData.daily;
+  return daily.dates.map((d, i) => {
+    const fullDate = '2026-' + d;
+    let metrics = {};
+    if (opFilter && daily.by_operator && daily.by_operator[opFilter]) {
+      for (const key of ALL_METRIC_KEYS) {
+        metrics[key] = daily.by_operator[opFilter][key] ? (daily.by_operator[opFilter][key][i] || 0) : 0;
+      }
+    } else {
+      for (const key of ALL_METRIC_KEYS) {
+        metrics[key] = daily.metrics[key] ? (daily.metrics[key][i] || 0) : 0;
+      }
+    }
+    const ops = daily.operators ? (daily.operators[i] || []) : [];
+    return { label: d, date: fullDate, days: 1, operators: opFilter ? [opFilter] : ops, metrics };
+  }).filter(d => inDateRange(d.date) && (!opFilter || d.operators.includes(opFilter)));
+}
+
+function weekToDate(month, week, w) {
+  // 优先使用数据中已有的 date 字段（由 fix_weekly_dates_v5.py 计算）
+  if (w && w.date) return w.date;
+  // 回退：用月内周数估算
+  const m = String(month).padStart(2, '0');
+  const day = Math.min((week % 4 || 1) * 7 - 3, 28);
+  return `2026-${m}-${String(day).padStart(2, '0')}`;
+}
+
+function inDateRange(dateStr) {
+  if (!state.dateStart && !state.dateEnd) return true;
+  if (state.dateStart && dateStr < state.dateStart) return false;
+  if (state.dateEnd   && dateStr > state.dateEnd)   return false;
+  return true;
+}
+
+// ══════════════════════════════════════
+// KPI Updates (Dynamic)
+// ══════════════════════════════════════
+function updateKPIs(dataset) {
+  const container = document.getElementById('kpiRow');
+  if (!dataset.length) { container.innerHTML = ''; return; }
+
+  const kpis = state.metrics.slice(0, 5); // Show up to 5 KPIs
+  if (kpis.length === 0) kpis = ['estimated_settlement'];
+
+  const html = kpis.map(key => {
+    const cfg = METRIC_CONFIG[key];
+    const total = dataset.reduce((s, d) => s + (d.metrics[key] || 0), 0);
+    const avg = total / dataset.length;
+    const maxItem = dataset.reduce((a, b) => (a.metrics[key] || 0) > (b.metrics[key] || 0) ? a : b);
+
+    let totalStr, subStr;
+    if (cfg.format === 'money') {
+      totalStr = fmtMoney(total);
+      subStr = `均值 ${fmtMoney(avg)} · 最高 ${fmtMoney(maxItem.metrics[key] || 0)}`;
+    } else if (cfg.format === 'percent') {
+      totalStr = total.toFixed(2) + '%';
+      subStr = `均值 ${avg.toFixed(2)}%`;
+    } else {
+      totalStr = fmtNumber(total);
+      subStr = `均值 ${fmtNumber(avg)} · 最高 ${fmtNumber(maxItem.metrics[key] || 0)}`;
+    }
+
+    const colorClass = total >= 0 ? 'blue' : 'red';
+    return `
+      <div class="kpi-card">
+        <div class="kpi-label">${cfg.icon} ${cfg.label}</div>
+        <div class="kpi-value ${colorClass}">${totalStr}</div>
+        <div class="kpi-sub">${subStr}</div>
+      </div>`;
+  }).join('');
+
+  container.innerHTML = html;
+}
+
+// ══════════════════════════════════════
+// Chart Renderers
+// ══════════════════════════════════════
+function buildDatasets(dataset) {
+  const sets = [];
+  const hasY2 = state.metrics.some(m => METRIC_CONFIG[m] && METRIC_CONFIG[m].axis === 'y2');
+
+  for (const key of state.metrics) {
+    const cfg = METRIC_CONFIG[key];
+    if (!cfg) continue;
+
+    const data = dataset.map(d => d.metrics[key] || 0);
+    const chartType = state.chartType === 'pie' ? 'doughnut' : state.chartType;
+
+    const ds = {
+      label: cfg.label,
+      data: data,
+      borderColor: cfg.color,
+      backgroundColor: chartType === 'bar' ? (key === 'estimated_profit' ? dataset.map(d => (d.metrics[key] || 0) >= 0 ? '#10b981cc' : '#ef4444cc') : cfg.color + 'cc') : cfg.color,
+      fill: false,
+      tension: 0.35,
+      pointRadius: dataset.length > 60 ? 0 : 4,
+      pointHoverRadius: 6,
+      yAxisID: cfg.axis || 'y',
+      borderWidth: 2,
+      type: chartType
+    };
+
+    sets.push(ds);
+  }
+  return { datasets: sets, hasY2 };
+}
+
+function commonOptions(hasY2) {
+  const opts = {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode:'index', intersect:false },
+    plugins: {
+      legend: { position:'top', labels:{ color:'#e2e8f0', boxWidth:12, font:{size:12} } },
+      tooltip: {
+        backgroundColor:'rgba(15,23,42,0.95)',
+        borderColor:'rgba(255,255,255,0.1)',
+        borderWidth:1,
+        padding:12,
+        titleColor:'#e2e8f0',
+        bodyColor:'#94a3b8',
+        callbacks: {
+          label: ctx => {
+            const v = ctx.raw;
+            const key = state.metrics[ctx.datasetIndex];
+            const cfg = METRIC_CONFIG[key];
+            if (!cfg) return ` ${ctx.dataset.label}: ${v}`;
+            if (cfg.format === 'money') return ` ${ctx.dataset.label}: ${fmtMoney(v)}`;
+            if (cfg.format === 'percent') return ` ${ctx.dataset.label}: ${v}%`;
+            return ` ${ctx.dataset.label}: ${fmtNumber(v)}`;
+          }
+        }
+      }
+    },
+    scales: {
+      x: { grid:{ color:'rgba(255,255,255,0.06)' }, ticks:{ color:'#94a3b8', maxRotation:45, font:{size:11} } },
+      y: { position:'left', grid:{ color:'rgba(255,255,255,0.06)' }, ticks:{ color:'#94a3b8', callback: v => fmtAxis(v) } }
+    }
+  };
+  if (hasY2) {
+    opts.scales.y2 = {
+      position:'right',
+      grid:{ drawOnChartArea:false },
+      ticks:{ color:'#a78bfa', callback: v => v + '%' }
+    };
+  }
+  return opts;
+}
+
+function renderTrendChart(dataset) {
+  const canvas = document.getElementById('trendChart');
+  if (charts.trend) charts.trend.destroy();
+
+  // 饼图模式：切换到饼图画布
+  if (state.chartType === 'pie') {
+    const pieCanvas = document.getElementById('pieChart');
+    if (charts.pie) charts.pie.destroy();
+
+    const pieColors = ['rgba(56,189,248,0.85)','rgba(167,139,250,0.85)','rgba(16,185,129,0.85)','rgba(251,191,36,0.85)','rgba(239,68,68,0.85)','rgba(236,72,153,0.85)','rgba(14,165,233,0.85)'];
+    const metricKey = state.metrics[0] || 'estimated_settlement';
+    const metricData = dataset.map(d => d.metrics[metricKey] || 0);
+
+    charts.pie = new Chart(pieCanvas, {
+      type: 'doughnut',
+      data: {
+        labels: dataset.map(d => d.label),
+        datasets: [{
+          data: metricData,
+          backgroundColor: pieColors.slice(0, dataset.length),
+          borderColor: 'rgba(255,255,255,0.15)',
+          borderWidth: 2,
+          hoverOffset: 10
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'right', labels: { color: '#e2e8f0', boxWidth: 12 } },
+          tooltip: {
+            backgroundColor: 'rgba(15,23,42,0.95)',
+            borderColor: 'rgba(255,255,255,0.1)',
+            borderWidth: 1,
+            padding: 12,
+            callbacks: {
+              label: ctx => {
+                const cfg = METRIC_CONFIG[metricKey];
+                const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                const pct = total > 0 ? (ctx.raw / total * 100).toFixed(1) : 0;
+                let val = ctx.raw;
+                if (cfg && cfg.format === 'money') val = fmtMoney(ctx.raw);
+                else if (cfg && cfg.format === 'percent') val = ctx.raw + '%';
+                else val = fmtNumber(ctx.raw);
+                return ` ${ctx.label}: ${val} (${pct}%)`;
+              }
+            }
+          }
+        }
+      }
+    });
+    return;
+  }
+
+  // 折线/柱状图模式
+  const { datasets, hasY2 } = buildDatasets(dataset);
+  charts.trend = new Chart(canvas, {
+    data: {
+      labels: dataset.map(d => d.label),
+      datasets
+    },
+    options: commonOptions(hasY2)
+  });
+}
+
+function renderMonthlyBar() {
+  const canvas = document.getElementById('monthlyBar');
+  if (charts.monthly) charts.monthly.destroy();
+  const opFilter = state.operator;
+  const md = rawData.monthly.map(m => {
+    const metrics = (opFilter && m.by_operator && m.by_operator[opFilter])
+      ? m.by_operator[opFilter]
+      : m.metrics;
+    return { label: m.label, metrics };
+  });
+  charts.monthly = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: md.map(m => m.label),
+      datasets: [
+        { label:'预估结算金额', data: md.map(m => m.metrics.estimated_settlement), backgroundColor:'rgba(56,189,248,0.7)', borderRadius:5 },
+        { label:'预估利润', data: md.map(m => m.metrics.estimated_profit), backgroundColor: md.map(m => m.metrics.estimated_profit >= 0 ? 'rgba(16,185,129,0.8)' : 'rgba(239,68,68,0.8)'), borderRadius:5 }
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: {
+        legend: { position:'top', labels:{color:'#e2e8f0', boxWidth:12} },
+        tooltip: { callbacks:{ label: ctx => ` ${ctx.dataset.label}: ${fmtMoney(ctx.raw)}` } }
+      },
+      scales: {
+        x: { grid:{color:'rgba(255,255,255,0.06)'}, ticks:{color:'#94a3b8'} },
+        y: { grid:{color:'rgba(255,255,255,0.06)'}, ticks:{color:'#94a3b8', callback: v => fmtAxis(v)} }
+      }
+    }
+  });
+}
+
+function renderProfitRateChart(dataset) {
+  const canvas = document.getElementById('profitRateChart');
+  if (charts.profitRate) charts.profitRate.destroy();
+  const rates = dataset.map(d => d.metrics.profit_rate || 0);
+  charts.profitRate = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: dataset.map(d => d.label),
+      datasets: [{
+        label:'利润率(%)',
+        data: rates,
+        borderColor: '#a78bfa',
+        backgroundColor: 'rgba(167,139,250,0.15)',
+        fill:true, tension:0.35,
+        pointRadius: dataset.length > 60 ? 0 : 3,
+        pointHoverRadius:5,
+        borderWidth:2,
+        segment: {
+          borderColor: ctx => ctx.p1.parsed.y < 0 ? '#ef4444' : '#a78bfa'
+        }
+      }]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: {
+        legend:{ display:false },
+        tooltip: { callbacks:{ label: ctx => ` 利润率: ${ctx.raw}%` } }
+      },
+      scales: {
+        x:{ grid:{color:'rgba(255,255,255,0.06)'}, ticks:{color:'#94a3b8', maxRotation:45, font:{size:11}} },
+        y:{ grid:{color:'rgba(255,255,255,0.06)'}, ticks:{color:'#94a3b8', callback: v => v+'%'} }
+      }
+    }
+  });
+}
+
+function renderPieChart() {
+  const canvas = document.getElementById('pieChart');
+  if (charts.pie) charts.pie.destroy();
+  const opFilter = state.operator;
+  const md = rawData.monthly.map(m => {
+    const metrics = (opFilter && m.by_operator && m.by_operator[opFilter])
+      ? m.by_operator[opFilter]
+      : m.metrics;
+    return { label: m.label, metrics };
+  });
+  const pieColors = ['rgba(56,189,248,0.85)','rgba(167,139,250,0.85)','rgba(16,185,129,0.85)','rgba(251,191,36,0.85)','rgba(239,68,68,0.85)'];
+  charts.pie = new Chart(canvas, {
+    type: 'doughnut',
+    data: {
+      labels: md.map(m => m.label),
+      datasets: [{
+        data: md.map(m => m.metrics.estimated_settlement),
+        backgroundColor: pieColors,
+        borderColor: 'rgba(255,255,255,0.1)',
+        borderWidth:2,
+        hoverOffset:8
+      }]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: {
+        legend:{ position:'right', labels:{color:'#e2e8f0', boxWidth:12} },
+        tooltip: { callbacks:{ label: ctx => ` ${ctx.label}: ${fmtMoney(ctx.raw)} (${(ctx.raw/ctx.dataset.data.reduce((a,b)=>a+b,0)*100).toFixed(1)}%)` } }
+      }
+    }
+  });
+}
+
+function renderOperatorChart() {
+  const card = document.getElementById('operatorCard');
+  // 单人模式下隐藏运营对比图
+  if (state.operator) {
+    card.style.display = 'none';
+    return;
+  }
+  if (!rawData.operator_summary || !rawData.operator_summary.data || !rawData.operator_summary.data.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const canvas = document.getElementById('operatorChart');
+  if (charts.operator) charts.operator.destroy();
+  const ops = rawData.operator_summary.data;
+  charts.operator = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: ops.map(o => o.name),
+      datasets: [
+        { label:'预估结算金额', data: ops.map(o => o.metrics.estimated_settlement), backgroundColor:'rgba(56,189,248,0.7)', borderRadius:5 },
+        { label:'预估利润', data: ops.map(o => o.metrics.estimated_profit), backgroundColor: ops.map(o => o.metrics.estimated_profit >= 0 ? 'rgba(16,185,129,0.8)' : 'rgba(239,68,68,0.8)'), borderRadius:5 }
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: {
+        legend:{ position:'top', labels:{color:'#e2e8f0', boxWidth:12} },
+        tooltip:{ callbacks:{ label: ctx => ` ${ctx.dataset.label}: ${fmtMoney(ctx.raw)}` } }
+      },
+      scales: {
+        x:{ grid:{color:'rgba(255,255,255,0.06)'}, ticks:{color:'#94a3b8'} },
+        y:{ grid:{color:'rgba(255,255,255,0.06)'}, ticks:{color:'#94a3b8', callback: v => fmtAxis(v)} }
+      }
+    }
+  });
+}
+
+// ══════════════════════════════════════
+// Table
+// ══════════════════════════════════════
+function renderTable(dataset) {
+  const head = document.getElementById('tblHead');
+  const body = document.getElementById('tblBody');
+  const count = document.getElementById('tableCount');
+
+  const showMetrics = state.metrics.length > 0 ? state.metrics : ['estimated_settlement'];
+
+  const ths = showMetrics.map(key => {
+    const cfg = METRIC_CONFIG[key];
+    return `<th>${cfg ? cfg.label : key}</th>`;
+  }).join('');
+
+  head.innerHTML = `<tr><th>时间</th>${ths}</tr>`;
+
+  body.innerHTML = dataset.map(d => {
+    const tds = showMetrics.map(key => {
+      const cfg = METRIC_CONFIG[key];
+      const v = d.metrics[key] || 0;
+      let cls = '', txt = '';
+      if (cfg) {
+        if (cfg.format === 'money') txt = fmtMoney(v);
+        else if (cfg.format === 'percent') txt = v.toFixed(2) + '%';
+        else txt = fmtNumber(v);
+        if (key === 'estimated_profit' && v < 0) cls = 'neg';
+        else if (key === 'estimated_profit' && v >= 0) cls = 'pos';
+        else if (key === 'profit_rate') {
+          cls = v >= 15 ? 'pos' : v < 0 ? 'neg' : '';
+        }
+      } else {
+        txt = v;
+      }
+      return `<td class="${cls}">${txt}</td>`;
+    }).join('');
+    return `<tr><td>${d.label}</td>${tds}</tr>`;
+  }).join('');
+
+  count.textContent = `共 ${dataset.length} 条`;
+}
+
+// ══════════════════════════════════════
+// UI Helpers
+// ══════════════════════════════════════
+function setGranularity(gran) {
+  state.granularity = gran;
+  document.querySelectorAll('.gran-btn').forEach(b => b.classList.toggle('active', b.dataset.gran === gran));
+  applyFilters();
+}
+
+function setChartType(type) {
+  state.chartType = type;
+  document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === type));
+  if (type === 'pie') {
+    // 饼图模式下只显示一个指标
+    if (state.metrics.length > 1) {
+      state.metrics = [state.metrics[0]];
+      // 更新按钮状态
+      document.querySelectorAll('.metric-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.metric === state.metrics[0]);
+      });
+    }
+  }
+  applyFilters();
+}
+
+function toggleMetric(el) {
+  el.classList.toggle('active');
+  state.metrics = [...document.querySelectorAll('.metric-btn.active')].map(c => c.dataset.metric);
+  // 保持至少选一个
+  if (state.metrics.length === 0) {
+    const first = document.querySelector('.metric-btn');
+    if (first) {
+      first.classList.add('active');
+      state.metrics = [first.dataset.metric];
+    }
+  }
+}
+
+function setOperator(val) {
+  state.operator = val;
+  applyFilters();
+}
+
+function setQuickRange(days) {
+  document.querySelectorAll('.ctrl-row .type-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  if (days === 0) {
+    document.getElementById('dateStart').value = '';
+    document.getElementById('dateEnd').value = '';
+  } else {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(start.getDate() - days);
+    document.getElementById('dateStart').value = fmtDate(start);
+    document.getElementById('dateEnd').value = fmtDate(end);
+  }
+}
+
+function setStatus(type, msg) {
+  const bar = document.getElementById('statusBar');
+  bar.className = 'status-bar ' + (type === 'ok' ? '' : type);
+  document.getElementById('statusText').textContent = msg;
+}
+
+function setBtnLoading(loading) {
+  const btn = document.getElementById('btnRefresh');
+  const icon = document.getElementById('refreshIcon');
+  btn.classList.toggle('loading', loading);
+  icon.className = loading ? 'spin' : '';
+  icon.textContent = '↻';
+}
+
+function fmtMoney(n) {
+  if (n === undefined || n === null) return '--';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 10000) return sign + '¥' + (abs/10000).toFixed(2) + '万';
+  return sign + '¥' + abs.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+function fmtNumber(n) {
+  if (n === undefined || n === null) return '--';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 10000) return sign + (abs/10000).toFixed(2) + '万';
+  if (abs >= 1000) return sign + (abs/1000).toFixed(1) + 'K';
+  return sign + abs.toFixed(2);
+}
+
+function fmtAxis(v) {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '-' : '';
+  if (abs >= 10000) return sign + (abs/10000).toFixed(0) + '万';
+  if (abs >= 1000) return sign + (abs/1000).toFixed(0) + 'K';
+  return sign + abs;
+}
+
+function fmtDate(d) {
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+// ══════════════════════════════════════
+// Embedded Demo Data (fallback)
+// ══════════════════════════════════════
+const EMBEDDED_DATA = {"monthly":[{"month":"2026-01","label":"01月","amount":1506910.77,"profit":285426.13,"days":31,"metrics":{"estimated_settlement":1506910.77,"estimated_profit":285426.13,"profit_rate":18.94,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"month":"2026-02","label":"02月","amount":1382387.86,"profit":280443.21,"days":28,"metrics":{"estimated_settlement":1382387.86,"estimated_profit":280443.21,"profit_rate":20.29,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"month":"2026-03","label":"03月","amount":1538954.97,"profit":235570.68,"days":31,"metrics":{"estimated_settlement":1538954.97,"estimated_profit":235570.68,"profit_rate":15.31,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"month":"2026-04","label":"04月","amount":1794430.76,"profit":198832.49,"days":30,"metrics":{"estimated_settlement":1794430.76,"estimated_profit":198832.49,"profit_rate":11.08,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"month":"2026-05","label":"05月","amount":1086654.89,"profit":225041.57,"days":14,"metrics":{"estimated_settlement":1086654.89,"estimated_profit":225041.57,"profit_rate":20.71,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}}],"daily":{"dates":["01-01","01-02","01-03","01-04","01-05","01-06","01-07","01-08","01-09","01-10","01-11","01-12","01-13","01-14","01-15","01-16","01-17","01-18","01-19","01-20","01-21","01-22","01-23","01-24","01-25","01-26","01-27","01-28","01-29","01-30","01-31","02-01","02-02","02-03","02-04","02-05","02-06","02-07","02-08","02-09","02-10","02-11","02-12","02-13","02-14","02-15","02-16","02-17","02-18","02-19","02-20","02-21","02-22","02-23","02-24","02-25","02-26","02-27","02-28","03-01","03-02","03-03","03-04","03-05","03-06","03-07","03-08","03-09","03-10","03-11","03-12","03-13","03-14","03-15","03-16","03-17","03-18","03-19","03-20","03-21","03-22","03-23","03-24","03-25","03-26","03-27","03-28","03-29","03-30","03-31","04-01","04-02","04-03","04-04","04-05","04-06","04-07","04-08","04-09","04-10","04-11","04-12","04-13","04-14","04-15","04-16","04-17","04-18","04-19","04-20","04-21","04-22","04-23","04-24","04-25","04-26","04-27","04-28","04-29","04-30","05-01","05-02","05-03","05-04","05-05","05-06","05-07","05-08","05-09","05-10","05-11","05-12","05-13","05-14"],"amounts":[37676.87,35227.71,29550.06,28160.33,33982.21,41148.36,45984.73,37084.25,38273.92,52207.87,45054.9,38911.81,36560.8,52203.8,50034.8,49109.4,67278.3,63875.22,53784.11,58647.3,40416.59,41889.02,48784.05,67523.31,73932.59,60863.58,46079.71,54075.73,62085.71,69526.34,46977.39,52684.74,53008.21,49912.93,58052.54,58723.48,61384.98,54663.2,46174.91,57056.66,55358.24,57902.9,60180.89,54830.27,48410.77,37779.52,33957.24,41486.47,43020.27,40051.04,36180.14,36391.58,47186.9,40391.74,42167.91,45439.21,59438.68,57582.03,52970.41,50960.66,53471.92,49430.85,52204.23,50345.72,50081.72,50675.78,51370.68,42216.03,43580,55529.02,57622.61,65765.68,80335.68,72245.12,53895.3,51294,36112.56,38129.04,41031.81,42257.54,42369.4,39788.07,38780.28,38188.27,45285.15,50231.41,56227.83,58219.09,40795.05,40514.47,43973.9,49665.89,50092.75,56995.58,52299.55,48501.36,77305.87,94686.98,54188.98,56745.17,73397.92,52685.71,52478.77,59345.68,58884.39,66345.88,55316.91,57068.06,54586.2,54086.25,59362.57,65322.16,59437.58,51240.72,54021.83,55094.1,61141.71,67464.69,71235.92,81457.68,79076.77,77757.63,77086.37,73408.44,73423.28,83861.31,93541.25,92581.68,87818.91,96136.34,87667.13,72051.18,61420.66,30823.94],"profits":[5051.33,4427.12,4009.83,2685.29,5109.89,4003.74,6651.77,5329.83,2943.88,5277.09,7184.22,5954.48,4982.27,9631.2,6242.76,8980.08,14167.76,14410.29,10695.26,8841.15,8241.06,8054.72,10778.87,19142.72,18674.83,14028.86,8502.9,13854.62,16746.5,22188.76,8633.05,15255.18,9391.24,8470.9,7001.25,8193.8,9211.55,5994.64,5994.04,9932.66,7389.44,7152.97,6407.99,11688.42,14703.57,6297.74,5572.25,13769.91,12319.41,9648.4,10883.41,9471.4,16439.35,9804.37,9871.81,10553.45,14923.8,12473.04,11627.22,8064.24,11353.39,11426.36,13190.46,11463.45,10976.42,9259.3,10563.8,8793.47,9464.44,15260.43,17327.89,20485.72,17974.89,16734.02,11689.34,9128.93,5426.3,1726.92,2743.55,3435.93,5043.27,4156.91,-430.19,0,0,0,0,0,0,311.44,-1675.55,-903.87,-684.77,3020.63,3283.58,4523.19,13534.43,25031.2,9299.3,8924.09,18701.48,980.9,6561.87,8406.71,9182.29,12213.52,13534.13,12510.11,8489.58,9276.44,-6884,-12521.77,-4491.77,1310.93,6668.83,10222.62,6401.97,5098.53,13984.26,14833.63,18497.99,19271.14,13651.11,11795.42,14073.69,16619.68,20111.48,18638.1,16592.29,21272.63,20891.85,12387.35,15830.8,5408.04],"metrics":{"estimated_settlement":[37676.87,35227.71,29550.06,28160.33,33982.21,41148.36,45984.73,37084.25,38273.92,52207.87,45054.9,38911.81,36560.8,52203.8,50034.8,49109.4,67278.3,63875.22,53784.11,58647.3,40416.59,41889.02,48784.05,67523.31,73932.59,60863.58,46079.71,54075.73,62085.71,69526.34,46977.39,52684.74,53008.21,49912.93,58052.54,58723.48,61384.98,54663.2,46174.91,57056.66,55358.24,57902.9,60180.89,54830.27,48410.77,37779.52,33957.24,41486.47,43020.27,40051.04,36180.14,36391.58,47186.9,40391.74,42167.91,45439.21,59438.68,57582.03,52970.41,50960.66,53471.92,49430.85,52204.23,50345.72,50081.72,50675.78,51370.68,42216.03,43580,55529.02,57622.61,65765.68,80335.68,72245.12,53895.3,51294,36112.56,38129.04,41031.81,42257.54,42369.4,39788.07,38780.28,38188.27,45285.15,50231.41,56227.83,58219.09,40795.05,40514.47,43973.9,49665.89,50092.75,56995.58,52299.55,48501.36,77305.87,94686.98,54188.98,56745.17,73397.92,52685.71,52478.77,59345.68,58884.39,66345.88,55316.91,57068.06,54586.2,54086.25,59362.57,65322.16,59437.58,51240.72,54021.83,55094.1,61141.71,67464.69,71235.92,81457.68,79076.77,77757.63,77086.37,73408.44,73423.28,83861.31,93541.25,92581.68,87818.91,96136.34,87667.13,72051.18,61420.66,30823.94],"estimated_profit":[5051.33,4427.12,4009.83,2685.29,5109.89,4003.74,6651.77,5329.83,2943.88,5277.09,7184.22,5954.48,4982.27,9631.2,6242.76,8980.08,14167.76,14410.29,10695.26,8841.15,8241.06,8054.72,10778.87,19142.72,18674.83,14028.86,8502.9,13854.62,16746.5,22188.76,8633.05,15255.18,9391.24,8470.9,7001.25,8193.8,9211.55,5994.64,5994.04,9932.66,7389.44,7152.97,6407.99,11688.42,14703.57,6297.74,5572.25,13769.91,12319.41,9648.4,10883.41,9471.4,16439.35,9804.37,9871.81,10553.45,14923.8,12473.04,11627.22,8064.24,11353.39,11426.36,13190.46,11463.45,10976.42,9259.3,10563.8,8793.47,9464.44,15260.43,17327.89,20485.72,17974.89,16734.02,11689.34,9128.93,5426.3,1726.92,2743.55,3435.93,5043.27,4156.91,-430.19,0,0,0,0,0,0,311.44,-1675.55,-903.87,-684.77,3020.63,3283.58,4523.19,13534.43,25031.2,9299.3,8924.09,18701.48,980.9,6561.87,8406.71,9182.29,12213.52,13534.13,12510.11,8489.58,9276.44,-6884,-12521.77,-4491.77,1310.93,6668.83,10222.62,6401.97,5098.53,13984.26,14833.63,18497.99,19271.14,13651.11,11795.42,14073.69,16619.68,20111.48,18638.1,16592.29,21272.63,20891.85,12387.35,15830.8,5408.04],"profit_rate":[13.41,12.57,13.57,9.54,15.04,9.73,14.47,14.37,7.69,10.11,15.95,15.3,13.63,18.45,12.48,18.29,21.06,22.56,19.89,15.07,20.39,19.23,22.1,28.35,25.26,23.05,18.45,25.62,26.97,31.93,18.38,28.95,17.72,16.97,12.06,13.96,15.01,10.97,12.98,17.41,13.35,12.35,10.65,21.32,30.37,16.67,16.41,33.19,28.64,24.09,30.08,26.03,34.84,24.27,23.41,23.22,25.11,21.66,21.95,15.82,21.23,23.12,25.27,22.77,21.92,18.27,20.56,20.83,21.72,27.48,30.07,22.35,20.81,21.69,22.81,17.81,8.07,4.53,7.2,8.14,11.93,9.82,-1.08,0,0,0,0,0,0,0.82,-3.77,-2.09,-1.28,7.4,8.1,10.29,27.22,26.43,17.16,15.73,25.48,1.86,12.5,19.12,16.42,18.41,20.4,21.93,15.75,17.14,-12.64,-19.08,-5.12,2.56,12.11,18.55,12.49,9.37,20.33,22.01,25.96,23.71,17.71,15.2,18.34,19.83,24.07,21.28,17.65,25.53,23.84,14.09,25.77,17.55],"budget_price":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"channel_conversions":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"channel_settlement_price":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"channel_consumption":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"media_consumption":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"actual_consumption":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"estimated_conversions":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"estimated_conversion_cost":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"deduction_ratio":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},"weekly":[{"label":"01月W1","month":"01","week":1,"amount":130614.97,"profit":16173.57,"days":4,"metrics":{"estimated_settlement":130614.97,"estimated_profit":16173.57,"profit_rate":12.38,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"01月W2","month":"01","week":2,"amount":293736.24,"profit":36500.42,"days":7,"metrics":{"estimated_settlement":293736.24,"estimated_profit":36500.42,"profit_rate":12.43,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"01月W3","month":"01","week":3,"amount":357974.13,"profit":64368.84,"days":7,"metrics":{"estimated_settlement":357974.13,"estimated_profit":64368.84,"profit_rate":17.98,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"01月W4","month":"01","week":4,"amount":384976.97,"profit":84428.61,"days":7,"metrics":{"estimated_settlement":384976.97,"estimated_profit":84428.61,"profit_rate":21.93,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"01月W5","month":"01","week":5,"amount":339608.46,"profit":83954.69,"days":6,"metrics":{"estimated_settlement":339608.46,"estimated_profit":83954.69,"profit_rate":24.72,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"02月W5","month":"02","week":5,"amount":52684.74,"profit":15255.18,"days":1,"metrics":{"estimated_settlement":52684.74,"estimated_profit":15255.18,"profit_rate":28.96,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"02月W6","month":"02","week":6,"amount":381920.25,"profit":54257.42,"days":7,"metrics":{"estimated_settlement":381920.25,"estimated_profit":54257.42,"profit_rate":14.21,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"02月W7","month":"02","week":7,"amount":371519.25,"profit":63572.79,"days":7,"metrics":{"estimated_settlement":371519.25,"estimated_profit":63572.79,"profit_rate":17.11,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"02月W8","month":"02","week":8,"amount":278273.64,"profit":78104.13,"days":7,"metrics":{"estimated_settlement":278273.64,"estimated_profit":78104.13,"profit_rate":28.07,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"02月W9","month":"02","week":9,"amount":297989.98,"profit":69253.69,"days":6,"metrics":{"estimated_settlement":297989.98,"estimated_profit":69253.69,"profit_rate":23.24,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"03月W9","month":"03","week":9,"amount":50960.66,"profit":8064.24,"days":1,"metrics":{"estimated_settlement":50960.66,"estimated_profit":8064.24,"profit_rate":15.82,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"03月W10","month":"03","week":10,"amount":357580.9,"profit":78233.18,"days":7,"metrics":{"estimated_settlement":357580.9,"estimated_profit":78233.18,"profit_rate":21.88,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"03月W11","month":"03","week":11,"amount":417294.14,"profit":106040.86,"days":7,"metrics":{"estimated_settlement":417294.14,"estimated_profit":106040.86,"profit_rate":25.41,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"03月W12","month":"03","week":12,"amount":305089.65,"profit":39194.24,"days":7,"metrics":{"estimated_settlement":305089.65,"estimated_profit":39194.24,"profit_rate":12.85,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"03月W13","month":"03","week":13,"amount":326720.1,"profit":3726.72,"days":7,"metrics":{"estimated_settlement":326720.1,"estimated_profit":3726.72,"profit_rate":1.14,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"03月W14","month":"03","week":14,"amount":81309.52,"profit":311.44,"days":2,"metrics":{"estimated_settlement":81309.52,"estimated_profit":311.44,"profit_rate":0.38,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"04月W14","month":"04","week":14,"amount":253027.67,"profit":3040.02,"days":5,"metrics":{"estimated_settlement":253027.67,"estimated_profit":3040.02,"profit_rate":1.2,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"04月W15","month":"04","week":15,"amount":457511.99,"profit":80994.59,"days":7,"metrics":{"estimated_settlement":457511.99,"estimated_profit":80994.59,"profit_rate":17.7,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"04月W16","month":"04","week":16,"amount":404025.89,"profit":70898.21,"days":7,"metrics":{"estimated_settlement":404025.89,"estimated_profit":70898.21,"profit_rate":17.55,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"04月W17","month":"04","week":17,"amount":398565.21,"profit":3581.28,"days":7,"metrics":{"estimated_settlement":398565.21,"estimated_profit":3581.28,"profit_rate":0.9,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"04月W18","month":"04","week":18,"amount":281300,"profit":40318.39,"days":4,"metrics":{"estimated_settlement":281300,"estimated_profit":40318.39,"profit_rate":14.33,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"05月W18","month":"05","week":18,"amount":233920.77,"profit":51420.24,"days":3,"metrics":{"estimated_settlement":233920.77,"estimated_profit":51420.24,"profit_rate":21.98,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"05月W19","month":"05","week":19,"amount":600771.21,"profit":119103.29,"days":7,"metrics":{"estimated_settlement":600771.21,"estimated_profit":119103.29,"profit_rate":19.83,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}},{"label":"05月W20","month":"05","week":20,"amount":251962.91,"profit":54518.04,"days":4,"metrics":{"estimated_settlement":251962.91,"estimated_profit":54518.04,"profit_rate":21.64,"budget_price":0,"channel_conversions":0,"channel_settlement_price":0,"channel_consumption":0,"media_consumption":0,"actual_consumption":0,"estimated_conversions":0,"estimated_conversion_cost":0,"deduction_ratio":0}}],"last_updated":"2026-05-18","available_metrics":["budget_price","channel_conversions","channel_settlement_price","channel_consumption","media_consumption","actual_consumption","estimated_conversions","estimated_conversion_cost","estimated_settlement","estimated_profit","deduction_ratio","profit_rate"]};
+
+// ══════════════════════════════════════
+// Init
+// ══════════════════════════════════════
+initMetricChips();
+loadData();
+</script>
+</body>
+</html>

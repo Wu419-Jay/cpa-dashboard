@@ -1,0 +1,13 @@
+{
+  "name": "cpa-dashboard",
+  "version": "1.0.0",
+  "description": "CPA项目数据仪表盘",
+  "private": true,
+  "scripts": {
+    "dev": "npx serve . -p 3000",
+    "build": "echo 'Static site, no build needed'"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
